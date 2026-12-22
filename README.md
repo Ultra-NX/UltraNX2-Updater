@@ -1,12 +1,12 @@
 # KaiHEN Updater
 
-Updates or reloads [kaiHEN](https://github.com/ouncebrew/kaihen) on Switch 2 without restarting the console.
+Updates or reloads [kaiHEN](https://github.com/SeanHeuc/kaihen) (fork by SeanHeuc) on Switch 2 without restarting the console.
 
-<img src="screenshots/menu.png" width="49%"> <img src="screenshots/done.png" width="49%">
+<img src="screenshots/menu.jpg" width="49%"> <img src="screenshots/done.jpg" width="49%">
 
 ## Use
 
-Copy [`kaihen-updater.nro`](https://github.com/ouncebrew/kaihen-updater/releases/latest) to `/switch/` on the SD card and open it from hbmenu.
+Copy [`kaihen-updater.nro`](https://github.com/redraz/kaihen-updater/releases/latest) to `/switch/` on the SD card and open it from hbmenu.
 
 - **Check for update:** downloads the latest kaiHEN and reloads into it.
 - **Install from release zip:** lists every zip with kaiHEN's files on the root of the SD card, whatever its name, and marks the latest. Choose one to install, and whether to keep or delete the zip.
