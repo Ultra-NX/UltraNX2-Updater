@@ -13,15 +13,15 @@
 #define UI_LIST_ROWS 5
 #define UI_RGB(r, g, b) (0xff000000u | (uint32_t)(b) << 16 | (uint32_t)(g) << 8 | (uint32_t)(r))
 
-#define UI_BACKGROUND UI_RGB(245, 245, 246)
-#define UI_CARD UI_RGB(255, 255, 255)
-#define UI_LINE UI_RGB(214, 214, 218)
+#define UI_BACKGROUND UI_RGB(0, 0, 0)
+#define UI_CARD UI_RGB(24, 24, 28)
+#define UI_LINE UI_RGB(70, 70, 76)
 #define UI_WHITE UI_RGB(255, 255, 255)
-#define UI_TEXT UI_RGB(36, 36, 40)
-#define UI_SOFT UI_RGB(100, 100, 108)
-#define UI_BLUE UI_RGB(30, 110, 230)
-#define UI_GREEN UI_RGB(24, 130, 62)
-#define UI_RED UI_RGB(200, 40, 40)
+#define UI_TEXT UI_RGB(255, 255, 255)
+#define UI_SOFT UI_RGB(190, 190, 198)
+#define UI_BLUE UI_RGB(60, 140, 255)
+#define UI_GREEN UI_RGB(80, 210, 120)
+#define UI_RED UI_RGB(255, 90, 90)
 
 /// A line of UiScreen_List.
 typedef struct {
