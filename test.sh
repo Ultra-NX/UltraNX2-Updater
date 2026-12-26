@@ -46,7 +46,7 @@ check() {
         *"$2"*) echo "ok: $1" ;;
         *) echo "FAILED: $1: $result"; exit 1 ;;
     esac
-    [ ! -e sd/kaihen/kaihen-updater ] || { echo "FAILED: $1: files left over"; exit 1; }
+    [ ! -e sd/kaihen/ultranx2-updater ] || { echo "FAILED: $1: files left over"; exit 1; }
 }
 unchanged() {
     [ "$(cat sd/kaihen/bin/hen/main)" = old ] || { echo "FAILED: HEN changed"; exit 1; }
