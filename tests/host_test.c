@@ -34,6 +34,7 @@ static void* readFont(const char* path) {
 static void writeScreen(const char* path, UiView view) {
     static uint32_t pixels[UI_WIDTH * UI_HEIGHT];
     view.installed = "1.0.0";
+    view.ultranx2 = "1.0-R1";
     view.seconds = 1.3;
     uiDraw(pixels, UI_WIDTH, &view);
     FILE* file = fopen(path, "wb");

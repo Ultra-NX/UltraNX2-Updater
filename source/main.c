@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// KaiHEN Updater: updates kaiHEN, and replaces the running HEN without restarting
+// UltraNX2 Updater: installs UltraNX2 and replaces the running HEN without restarting
 // the console. It stays open meanwhile, with the HOME Button blocked. When it
 // is closed all the same, it finishes an installation, and withdraws a reload
 // that has changed nothing yet.
@@ -237,7 +237,7 @@ static void offer(int job, const char* title, const char* text) {
 
 static void reloadInstalled(void) {
     char text[256];
-    snprintf(text, sizeof(text), "kaiHEN %s was installed.\n%s", g_info.version,
+    snprintf(text, sizeof(text), "UltraNX2 %s was installed.\n%s", g_info.version,
              g_info.zip_left ? "The zip could not be deleted.\n" : "");
     reload(text);
 }
@@ -247,8 +247,8 @@ static void findZips(void) {
     if (g_zip_count)
         offer(Job_InstallZip, "", "");
     else
-        finish(false, false, "No kaiHEN zip found",
-               "Put a zip with kaiHEN's files on the root of the SD card, not in a folder.");
+        finish(false, false, "No UltraNX2 archive found",
+               "Put a CFW archive on the root of the SD card, not in a folder.");
 }
 
 static void installZip(void) {
@@ -257,7 +257,7 @@ static void installZip(void) {
         finish(false, false, "The installation failed", g_info.error);
     } else if (g_info.no_reload) {
         char text[256];
-        snprintf(text, sizeof(text), "kaiHEN %s was installed.\n%sRestart the console to use it.",
+        snprintf(text, sizeof(text), "UltraNX2 %s was installed.\n%sRestart the console to use it.",
                  g_info.version, g_info.zip_left ? "The zip could not be deleted.\n" : "");
         finish(true, false, "Restart needed", text);
     } else {
@@ -295,15 +295,31 @@ static void workerMain(void* argument) {
         finish(false, false, "The update failed", g_info.error);
         break;
     case UpdateResult_Current:
-        snprintf(text, sizeof(text), "The latest release is %s.", g_info.version);
-        finish(true, false, "kaiHEN is up to date", text);
+        if (g_info.same_version) {
+            snprintf(text, sizeof(text),
+                     "UltraNX2 %s is already installed.\nInstall this version again?",
+                     g_info.version);
+            offer(Job_Install, "UltraNX2 is up to date", text);
+        } else {
+            snprintf(text, sizeof(text), "UltraNX2 %s is the latest release.", g_info.version);
+            finish(true, false, "UltraNX2 is up to date", text);
+        }
         break;
     case UpdateResult_Available:
-        snprintf(text, sizeof(text), "kaiHEN %s is available (%.1f MB).\n"
-                 "Download it and reload into it?\n"
-                 "Any running plugin process will be restarted.", g_info.version,
-                 g_info.megabytes);
-        offer(Job_Install, "Update found", text);
+        if (g_info.unknown_version) {
+            snprintf(text, sizeof(text),
+                     "The current UltraNX2 version is unknown.\nUltraNX2 %s is available "
+                     "(%.1f MB).\nDownload and unpack UltraNX2, then reload kaiHEN?\n"
+                     "Any running plugin process will be restarted.", g_info.version,
+                     g_info.megabytes);
+            offer(Job_Install, "Update available", text);
+        } else {
+            snprintf(text, sizeof(text), "UltraNX2 %s is available (%.1f MB).\n"
+                     "Download and unpack UltraNX2, then reload kaiHEN?\n"
+                     "Any running plugin process will be restarted.", g_info.version,
+                     g_info.megabytes);
+            offer(Job_Install, "Update found", text);
+        }
         break;
     case UpdateResult_Installed:
         reloadInstalled();
@@ -357,7 +373,7 @@ static void showZips(UiView* view, unsigned index) {
     view->row_count = g_zip_count < limit ? g_zip_count : limit;
     for (unsigned i = 0; i < view->row_count; i++) {
         const UpdateZip* zip = &g_zips[i];
-        snprintf(rows[i].title, sizeof(rows[i].title), "kaiHEN %s", zip->version);
+        snprintf(rows[i].title, sizeof(rows[i].title), "UltraNX2 %s", zip->ultranx2);
         snprintf(rows[i].mark, sizeof(rows[i].mark), "%s%s%s", zip->latest ? "Latest" : "",
                  zip->latest && zip->installed ? ", " : "", zip->installed ? "Installed" : "");
         snprintf(rows[i].note, sizeof(rows[i].note), "%s%.1f MB",
@@ -365,7 +381,7 @@ static void showZips(UiView* view, unsigned index) {
         snprintf(rows[i].text, sizeof(rows[i].text), "%s", zip->name);
     }
     view->rows = rows;
-    view->title = "Choose a version to install";
+    view->title = "Choose a CFW archive to install";
     view->selected = index;
     view->screen = UiScreen_List;
 }
@@ -375,7 +391,7 @@ static void askAboutZip(UiView* view) {
     static char title[96], text[512];
     g_zip = view->selected;
     const UpdateZip* zip = &g_zips[g_zip];
-    snprintf(title, sizeof(title), "Install kaiHEN %s", zip->version);
+    snprintf(title, sizeof(title), "Install UltraNX2 %s", zip->ultranx2);
     snprintf(text, sizeof(text), "%s%s\nKeep the zip after installing, or delete it?",
              zip->older ? "This is older than the installed version.\n" : "",
              zip->no_reload ? "It cannot be reloaded into: the console must be restarted."
@@ -390,9 +406,11 @@ static void askAboutZip(UiView* view) {
 
 static void runScreen(Framebuffer* framebuffer) {
     static char installed[64];
+    static char ultranx2[64];
     static WorkerState worker;
     updateInstalledVersion(installed, sizeof(installed));
-    UiView view = {.installed = installed, .screen = UiScreen_Menu};
+    updateInstalledUltraNX2Version(ultranx2, sizeof(ultranx2));
+    UiView view = {.installed = installed, .ultranx2 = ultranx2, .screen = UiScreen_Menu};
     PadState pad;
     padConfigureInput(8, HidNpadStyleSet_NpadStandard);
     padInitializeAny(&pad);
@@ -464,6 +482,7 @@ static void runScreen(Framebuffer* framebuffer) {
                 break;
             }
             updateInstalledVersion(installed, sizeof(installed));
+            updateInstalledUltraNX2Version(ultranx2, sizeof(ultranx2));
             view.screen = UiScreen_Menu;
         }
 
@@ -502,7 +521,8 @@ static void runScreen(Framebuffer* framebuffer) {
             }
             if (worker.finished) {
                 appletSetAutoSleepDisabled(false);
-                view.button = worker.offer ? "Download and reload" :
+                view.button = worker.offer == Job_Install && g_info.same_version
+                    ? "Update anyway" : worker.offer ? "Download and reload" :
                     worker.exit_home ? "Close" : "OK";
                 view.other = "Not now";
                 view.selected = 0;

@@ -269,10 +269,15 @@ void uiDraw(uint32_t* pixels, size_t stride, const UiView* view) {
         for (size_t x = 0; x < UI_WIDTH; x++) pixels[y * stride + x] = UI_BACKGROUND;
 
     const int center = UI_WIDTH / 2;
-    drawText(60, 74, 40, UI_TEXT, "KaiHEN Updater");
-    char version[96] = "kaiHEN ";
-    strncat(version, view->installed, sizeof(version) - strlen(version) - 1);
-    drawText(UI_WIDTH - 60 - textWidth(version, 24), 72, 24, UI_SOFT, version);
+    drawText(60, 74, 40, UI_TEXT, "UltraNX2 Updater");
+    char ultra[96] = "UltraNX2 ";
+    strncat(ultra, view->ultranx2 ? view->ultranx2 : "unknown",
+            sizeof(ultra) - strlen(ultra) - 1);
+    drawText(UI_WIDTH - 60 - textWidth(ultra, 20), 72, 20, UI_SOFT, ultra);
+    char hen[96] = "kaiHEN ";
+    strncat(hen, view->installed ? view->installed : "unknown",
+            sizeof(hen) - strlen(hen) - 1);
+    drawText(UI_WIDTH - 60 - textWidth(hen, 18), 96, 18, UI_SOFT, hen);
     fillRect((Rect){40, 104, UI_WIDTH - 80, 2}, 0, UI_LINE, 255);
     fillRect((Rect){40, 646, UI_WIDTH - 80, 2}, 0, UI_LINE, 255);
 
@@ -280,7 +285,7 @@ void uiDraw(uint32_t* pixels, size_t stride, const UiView* view) {
     switch (view->screen) {
     case UiScreen_Menu:
         drawButton(MenuButtons[0], view->selected == 0, 36, "Check for update");
-        drawButton(MenuButtons[1], view->selected == 1, 36, "Install from release zip");
+        drawButton(MenuButtons[1], view->selected == 1, 36, "Install CFW from archive");
         drawCard(MenuButtons[2], view->selected == 2);
         drawCentered(center, MenuButtons[2].y + 52, 36, UI_TEXT, "Reload kaiHEN");
         drawCentered(center, MenuButtons[2].y + 88, 23, UI_SOFT,

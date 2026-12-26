@@ -24,15 +24,16 @@
 #endif
 /// The GitHub repository whose releases are installed.
 #ifndef REPOSITORY
-#define REPOSITORY "ouncebrew/kaihen"
+#define REPOSITORY "Ultra-NX/UltraNX2"
 #endif
-#define WORK_FOLDER SD_ROOT "/kaihen/kaihen-updater"
+#define WORK_FOLDER SD_ROOT "/ultranx2/ultranx2-updater"
 #define ZIP_FILE WORK_FOLDER "/update.zip"
 #define NEW_FOLDER WORK_FOLDER "/new"
 #define OLD_FOLDER WORK_FOLDER "/old"
 #define SYSTEM_FILE "kaihen/system.json"
 #define HEN_FILE "kaihen/bin/hen/main"
 #define BOOTSTRAP_FILE "kaihen/bin/bootstrap.bin"
+#define ULTRANX2_VERSION_FILE "config/UltraNX2/Ver.ini"
 /// The version of the handover between two HENs (common/hen_reload.h).
 #define HEN_RELOAD_VERSION 1
 
@@ -136,10 +137,60 @@ static bool readSystemFile(const char* path, char* version, size_t size, int* he
     return found;
 }
 
+static void trim(char* text) {
+    char* end = text + strlen(text);
+    while (end > text && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
+    *end = '\0';
+    while (*text == ' ' || *text == '\t') memmove(text, text + 1, strlen(text));
+}
+
+static bool parseIniValue(const char* text, const char* section, const char* key,
+                          char* value, size_t size) {
+    bool in_section = false;
+    while (*text) {
+        const char* end = strchr(text, '\n');
+        char line[512];
+        size_t length = end ? (size_t)(end - text) : strlen(text);
+        if (length >= sizeof(line)) length = sizeof(line) - 1;
+        memcpy(line, text, length);
+        line[length] = '\0';
+        trim(line);
+        if (line[0] == '[') {
+            char* close = strchr(line, ']');
+            if (close) {
+                *close = '\0';
+                in_section = !strcmp(line + 1, section);
+            }
+        } else if (in_section) {
+            char* equals = strchr(line, '=');
+            if (equals) {
+                *equals = '\0';
+                trim(line);
+                if (!strcmp(line, key)) {
+                    char* result = equals + 1;
+                    trim(result);
+                    if (!*result) return false;
+                    snprintf(value, size, "%s", result);
+                    return true;
+                }
+            }
+        }
+        text = end ? end + 1 : text + strlen(text);
+    }
+    return false;
+}
+
 void updateInstalledVersion(char* version, size_t size) {
     int hen_reload = 0;
     if (!readSystemFile(SD_ROOT "/" SYSTEM_FILE, version, size, &hen_reload))
         snprintf(version, size, "unknown");
+}
+
+void updateInstalledUltraNX2Version(char* version, size_t size) {
+    char* text = readText(SD_ROOT "/" ULTRANX2_VERSION_FILE);
+    if (!text || !parseIniValue(text, "UltraNX2", "version", version, size))
+        snprintf(version, size, "unknown");
+    free(text);
 }
 
 bool updateCanReload(void) {
@@ -153,43 +204,70 @@ bool updateCanReload(void) {
 // The latest release
 //-----------------------------------------------------------------------------
 
-/// The parts of a version, the most significant first. Releases before 1.0.0
-/// had a date: 20261201.1 is {0, 20261201, 1, 0}, and 1.0.2 is {1, 1, 0, 2}.
-/// So every date is older than every version with three numbers.
 typedef struct {
-    unsigned long parts[4];
-} Version;
+    unsigned major, minor, release;
+    bool candidate;
+    unsigned variant;
+} UltraNX2Version;
 
-static bool parseVersion(const char* text, Version* version) {
-    unsigned long numbers[3] = {0};
-    const size_t first = strspn(text, "0123456789");
-    unsigned count = 0;
-    for (const char* at = text;; at++) {
-        const size_t digits = strspn(at, "0123456789");
-        if (!digits || digits > 9 || count == 3) return false;
-        numbers[count++] = strtoul(at, NULL, 10);
-        at += digits;
-        if (!*at) break;
-        if (*at != '.') return false;
+static bool parseUltraNX2Version(const char* text, UltraNX2Version* version) {
+    unsigned major = 0, minor = 0, release = 0;
+    const char* separator = strstr(text, "-R");
+    if (!separator || separator == text) return false;
+    char prefix[64];
+    const size_t prefix_size = (size_t)(separator - text);
+    if (prefix_size >= sizeof(prefix)) return false;
+    memcpy(prefix, text, prefix_size);
+    prefix[prefix_size] = '\0';
+    char* dot = strchr(prefix, '.');
+    if (!dot || dot == prefix || dot[1] == '\0' || dot[1] == '.') return false;
+    char* end_major = NULL;
+    char* end_minor = NULL;
+    major = strtoul(prefix, &end_major, 10);
+    if (!end_major || end_major != dot) return false;
+    minor = strtoul(dot + 1, &end_minor, 10);
+    if (!end_minor || *end_minor) return false;
+    const char* suffix = separator + 2;
+    bool candidate = false;
+    if (*suffix == 'C') {
+        candidate = true;
+        suffix++;
     }
-    if (count == 3)
-        *version = (Version){{1, numbers[0], numbers[1], numbers[2]}};
-    else if (first == 8)
-        *version = (Version){{0, numbers[0], numbers[1], 0}};
-    else
+    char* end = NULL;
+    release = strtoul(suffix, &end, 10);
+    if (!end || end == suffix || release == 0) return false;
+    unsigned variant = 0;
+    if (!*end) {
+        variant = 0;
+    } else if (!strcmp(end, "x")) {
+        variant = 1;
+    } else if (!strcmp(end, "+")) {
+        variant = 2;
+    } else {
         return false;
+    }
+    *version = (UltraNX2Version){major, minor, release, candidate, variant};
     return true;
 }
 
-static bool isNewer(const char* latest, const char* installed) {
-    Version new_version, old_version;
-    if (!parseVersion(latest, &new_version)) return false;
-    // A build without a release's version.
-    if (!parseVersion(installed, &old_version)) return true;
-    for (unsigned i = 0; i < 4; i++)
-        if (new_version.parts[i] != old_version.parts[i])
-            return new_version.parts[i] > old_version.parts[i];
-    return false;
+static int compareUltraNX2(const char* a, const char* b) {
+    UltraNX2Version left, right;
+    if (!parseUltraNX2Version(a, &left) || !parseUltraNX2Version(b, &right)) return 0;
+    if (left.major != right.major) return left.major > right.major ? 1 : -1;
+    if (left.minor != right.minor) return left.minor > right.minor ? 1 : -1;
+    if (left.release != right.release) return left.release > right.release ? 1 : -1;
+    if (left.candidate != right.candidate)
+        return left.candidate ? -1 : 1;
+    if (left.variant != right.variant)
+        return left.variant > right.variant ? 1 : -1;
+    return 0;
+}
+
+static bool isUltraNX2Newer(const char* latest, const char* installed) {
+    UltraNX2Version new_version, old_version;
+    if (!parseUltraNX2Version(latest, &new_version)) return false;
+    if (!parseUltraNX2Version(installed, &old_version)) return true;
+    return compareUltraNX2(latest, installed) > 0;
 }
 
 typedef struct {
@@ -216,24 +294,57 @@ static const char* getString(json_object* object, const char* key) {
     return text ? text : "";
 }
 
-/// Reads GitHub's answer about a release: its tag and its kaiHEN-TAG.zip.
+/// Reads GitHub's answer about a release: its title and UltraNX2.zip.
+/// Release titles such as "UltraNX2 1.0|R2" are normalized to "1.0-R2".
+static bool normalizeReleaseName(const char* name, char* version, size_t size) {
+    const char* pipe = strchr(name, '|');
+    if (!pipe) return false;
+    const char* start = name;
+    while (*start && !(*start >= '0' && *start <= '9')) start++;
+    if (!*start) return false;
+    char* dot = NULL;
+    unsigned major = (unsigned)strtoul(start, &dot, 10);
+    if (!dot || *dot != '.' || dot >= pipe) return false;
+    char* end = NULL;
+    unsigned minor = (unsigned)strtoul(dot + 1, &end, 10);
+    if (!end || end > pipe || (end != pipe && *end != '|')) return false;
+    const char* suffix = pipe + 1;
+    if (suffix[0] != 'R') return false;
+    suffix++;
+    const bool candidate = suffix[0] == 'C';
+    if (candidate) suffix++;
+    char* number_end = NULL;
+    unsigned release = (unsigned)strtoul(suffix, &number_end, 10);
+    if (!number_end || number_end == suffix) return false;
+    const char* variant = "";
+    if (!*number_end) {
+        variant = "";
+    } else if (!strcmp(number_end, "x")) {
+        variant = "x";
+    } else if (!strcmp(number_end, "+")) {
+        variant = "+";
+    } else {
+        return false;
+    }
+    snprintf(version, size, "%u.%u-%s%u%s", major, minor, candidate ? "RC" : "R", release, variant);
+    return true;
+}
+
 static bool parseRelease(const char* text, Release* release) {
     json_object* root = json_tokener_parse(text);
     json_object* assets = NULL;
-    Version version;
-    snprintf(release->tag, sizeof(release->tag), "%s", getString(root, "tag_name"));
+    const char* name = getString(root, "name");
+    if (!normalizeReleaseName(name, release->tag, sizeof(release->tag)))
+        snprintf(release->tag, sizeof(release->tag), "%s", getString(root, "tag_name"));
     bool found = false;
-    if (parseVersion(release->tag, &version) &&
-        json_object_object_get_ex(root, "assets", &assets) &&
+    if (release->tag[0] && json_object_object_get_ex(root, "assets", &assets) &&
         json_object_is_type(assets, json_type_array)) {
-        char zip[96];
-        snprintf(zip, sizeof(zip), "kaiHEN-%s.zip", release->tag);
         for (size_t i = 0; i < json_object_array_length(assets) && !found; i++) {
             json_object* asset = json_object_array_get_idx(assets, i);
             const char* digest = getString(asset, "digest");
             const char* url = getString(asset, "browser_download_url");
             json_object* size = NULL;
-            if (strcmp(getString(asset, "name"), zip) || strncmp(digest, "sha256:", 7) ||
+            if (strcmp(getString(asset, "name"), "UltraNX2.zip") || strncmp(digest, "sha256:", 7) ||
                 strlen(digest) != 7 + 64 || strlen(url) >= sizeof(release->url) ||
                 !json_object_object_get_ex(asset, "size", &size)) continue;
             strcpy(release->sha256, digest + 7);
@@ -269,7 +380,7 @@ static bool writeDownload(void* context, const void* bytes, size_t size) {
     sha256ContextUpdate(&download->hash, bytes, size);
     download->size += size;
     char text[96];
-    snprintf(text, sizeof(text), "kaiHEN %s: %.1f of %.1f MB", download->release->tag,
+    snprintf(text, sizeof(text), "UltraNX2 %s: %.1f of %.1f MB", download->release->tag,
              (double)download->size / 1e6, (double)download->release->size / 1e6);
     download->progress("Downloading", text,
                        (float)download->size / (float)download->release->size);
@@ -343,22 +454,9 @@ static bool hasFile(const FileList* files, const char* name) {
     return false;
 }
 
-/// Whether the entry is the bootstrap.bin beside the folder, as in a release,
-/// or in it.
-static bool isBootstrap(const char* name, const char* folder) {
-    size_t inside = strlen(folder);
-    size_t beside = inside ? inside - 1 : 0;
-    while (beside && folder[beside - 1] != '/') beside--;
-    return (!strncmp(name, folder, inside) && !strcmp(name + inside, "bootstrap.bin")) ||
-        (!strncmp(name, folder, beside) && !strcmp(name + beside, "bootstrap.bin"));
-}
-
-/// Unpacks kaiHEN itself into NEW_FOLDER: the kaihen/ folder in the zip's given
-/// folder, and bootstrap.bin. hbmenu and OunceShell, which a release also has,
-/// stay as the user has them.
+/// Unpacks the complete CFW contents below folder into NEW_FOLDER.
 static bool unpackZip(const char* zip_path, const char* folder, FileList* files,
                       UpdateProgress progress) {
-    static const char Kaihen[] = "kaihen/";
     const size_t prefix = strlen(folder);
     unzFile zip = unzOpen64(zip_path);
     char* buffer = malloc(COPY_SIZE);
@@ -369,13 +467,9 @@ static bool unpackZip(const char* zip_path, const char* folder, FileList* files,
         unz_file_info64 info;
         ok = (i ? unzGoToNextFile(zip) : unzGoToFirstFile(zip)) == UNZ_OK &&
             unzGetCurrentFileInfo64(zip, &info, name, sizeof(name) - 1, NULL, 0, NULL, 0) == UNZ_OK;
-        const bool bootstrap = isBootstrap(name, folder);
-        if (!ok || (!bootstrap && (strncmp(name, folder, prefix) ||
-                                   strncmp(name + prefix, Kaihen, strlen(Kaihen))))) continue;
-        const char* relative = bootstrap ? BOOTSTRAP_FILE : name + prefix;
-        // A zip can have bootstrap.bin in both places.
-        if (name[strlen(name) - 1] == '/' ||
-            (!strcmp(relative, BOOTSTRAP_FILE) && hasFile(files, relative))) continue;
+        if (!ok || strncmp(name, folder, prefix)) continue;
+        const char* relative = name + prefix;
+        if (!*relative || name[strlen(name) - 1] == '/') continue;
         ok = info.size_filename < sizeof(name) - 1 && strlen(relative) < MAX_NAME &&
             files->count < MAX_FILES && safeName(relative);
         if (!ok) break;
@@ -434,11 +528,18 @@ static bool unpackAndInstall(const char* zip_path, const char* folder, UpdatePro
     char version[64];
     int hen_reload = 0;
     if (!hasFile(&files, HEN_FILE) || !hasFile(&files, SYSTEM_FILE) ||
-        !readSystemFile(NEW_FOLDER "/" SYSTEM_FILE, version, sizeof(version), &hen_reload) ||
-        strcmp(version, info->version)) {
-        snprintf(info->error, sizeof(info->error), "The zip is not a kaiHEN release.");
+        !readSystemFile(NEW_FOLDER "/" SYSTEM_FILE, version, sizeof(version), &hen_reload)) {
+        snprintf(info->error, sizeof(info->error), "The archive is not a UltraNX2 CFW release.");
         return false;
     }
+    char* ultranx2_text = readText(NEW_FOLDER "/" ULTRANX2_VERSION_FILE);
+    if (ultranx2_text &&
+        parseIniValue(ultranx2_text, "UltraNX2", "version", info->version, sizeof(info->version))) {
+        // The archive's UltraNX2 version is the displayed/compared version.
+    } else if (!info->version[0]) {
+        snprintf(info->version, sizeof(info->version), "unknown");
+    }
+    free(ultranx2_text);
     if (hen_reload != HEN_RELOAD_VERSION && !info->no_reload) {
         snprintf(info->error, sizeof(info->error),
                  "kaiHEN %s cannot be reloaded without a restart, so it was not installed.",
@@ -471,24 +572,35 @@ UpdateResult updateCheck(const char* server, UpdateProgress progress, UpdateInfo
     TextBuffer answer = {0};
     bool ok = httpGet(url, appendText, &answer, info->error, sizeof(info->error));
     if (ok && (!answer.text || !parseRelease(answer.text, &g_release))) {
-        snprintf(info->error, sizeof(info->error), "The server's answer names no kaiHEN release.");
+        snprintf(info->error, sizeof(info->error), "The server's answer names no UltraNX2.zip release.");
         ok = false;
     }
     free(answer.text);
     if (!ok) return UpdateResult_Failed;
 
+    char ultranx2[64];
+    updateInstalledUltraNX2Version(ultranx2, sizeof(ultranx2));
     strcpy(info->version, g_release.tag);
     info->megabytes = (double)g_release.size / 1e6;
-    char installed[64];
-    updateInstalledVersion(installed, sizeof(installed));
-    return isNewer(g_release.tag, installed) ? UpdateResult_Available : UpdateResult_Current;
+    UltraNX2Version latest, installed;
+    const bool latest_valid = parseUltraNX2Version(g_release.tag, &latest);
+    const bool installed_valid = parseUltraNX2Version(ultranx2, &installed);
+    info->unknown_version = !installed_valid;
+    if (!latest_valid) {
+        snprintf(info->error, sizeof(info->error), "The latest UltraNX2 version could not be read.");
+        return UpdateResult_Failed;
+    }
+    if (!installed_valid) return UpdateResult_Available;
+    const int comparison = compareUltraNX2(g_release.tag, ultranx2);
+    info->same_version = comparison == 0;
+    return comparison > 0 ? UpdateResult_Available : UpdateResult_Current;
 }
 
 UpdateResult updateInstall(UpdateProgress progress, void (*before_install)(void),
                            UpdateInfo* info) {
     removeTree(WORK_FOLDER);
     const bool ok = downloadZip(&g_release, progress, info->error, sizeof(info->error)) &&
-        unpackAndInstall(ZIP_FILE, "sdcard/", progress, before_install, info);
+        unpackAndInstall(ZIP_FILE, "", progress, before_install, info);
     progress("Cleaning up", "", -1);
     removeTree(WORK_FOLDER);
     return ok ? UpdateResult_Installed : UpdateResult_Failed;
@@ -519,6 +631,23 @@ static bool readZipVersion(unzFile zip, UpdateZip* out) {
     return found;
 }
 
+static bool readZipUltraNX2Version(unzFile zip, UpdateZip* out) {
+    char* text = calloc(1, MAX_SYSTEM_FILE);
+    if (!text || unzOpenCurrentFile(zip) != UNZ_OK) {
+        free(text);
+        return false;
+    }
+    int used = 0, size = 0;
+    while (used < MAX_SYSTEM_FILE - 1 &&
+           (size = unzReadCurrentFile(zip, text + used, (unsigned)(MAX_SYSTEM_FILE - 1 - used))) > 0)
+        used += size;
+    const bool read = unzCloseCurrentFile(zip) == UNZ_OK && size >= 0;
+    const bool found = read &&
+        parseIniValue(text, "UltraNX2", "version", out->ultranx2, sizeof(out->ultranx2));
+    free(text);
+    return found;
+}
+
 /// Looks for a folder with kaihen/system.json and HEN, wherever the zip has it.
 static bool inspectZip(const char* path, UpdateZip* out) {
     unzFile zip = unzOpen64(path);
@@ -543,17 +672,30 @@ static bool inspectZip(const char* path, UpdateZip* out) {
         ok = ok && unzGoToFilePos64(zip, &position) == UNZ_OK;
         found = ok && hen && readZipVersion(zip, out);
     }
+    snprintf(out->ultranx2, sizeof(out->ultranx2), "unknown");
+    for (uint64_t i = 0; i < global.number_entry; i++) {
+        char name[MAX_ENTRY_NAME] = "";
+        unz64_file_pos position;
+        ok = (i ? unzGoToNextFile(zip) : unzGoToFirstFile(zip)) == UNZ_OK &&
+            unzGetCurrentFileInfo64(zip, NULL, name, sizeof(name) - 1, NULL, 0, NULL, 0) == UNZ_OK &&
+            unzGetFilePos64(zip, &position) == UNZ_OK;
+        const size_t length = strlen(name), suffix = strlen(ULTRANX2_VERSION_FILE);
+        if (!ok) break;
+        if (length < suffix || strcmp(name + length - suffix, ULTRANX2_VERSION_FILE)) continue;
+        if (unzLocateFile(zip, name, 1) == UNZ_OK)
+            readZipUltraNX2Version(zip, out);
+        unzGoToFilePos64(zip, &position);
+    }
     if (zip) unzClose(zip);
     return found;
 }
 
 const UpdateZip* updateFindZips(UpdateProgress progress, unsigned* count) {
     static UpdateZip zip;
-    char installed[64];
-    Version version;
-    updateInstalledVersion(installed, sizeof(installed));
+    char installed_ultranx2[64];
+    updateInstalledUltraNX2Version(installed_ultranx2, sizeof(installed_ultranx2));
     *count = 0;
-    progress("Looking for kaiHEN zips", "", -1);
+    progress("Looking for UltraNX2 zips", "", -1);
     DIR* folder = opendir(SD_ROOT "/");
     struct dirent* entry;
     while (folder && (entry = readdir(folder))) {
@@ -566,30 +708,38 @@ const UpdateZip* updateFindZips(UpdateProgress progress, unsigned* count) {
             strcasecmp(entry->d_name + length - 4, ".zip")) continue;
         snprintf(path, sizeof(path), "%s/%s", SD_ROOT, entry->d_name);
         if (stat(path, &file) || !S_ISREG(file.st_mode)) continue;
-        progress("Looking for kaiHEN zips", entry->d_name, -1);
+        progress("Looking for UltraNX2 zips", entry->d_name, -1);
         if (!inspectZip(path, &zip)) continue;
         strcpy(zip.name, entry->d_name);
         zip.megabytes = (double)file.st_size / 1e6;
-        zip.installed = !strcmp(zip.version, installed);
-        zip.older = parseVersion(zip.version, &version) && isNewer(installed, zip.version);
+        zip.installed = !strcmp(zip.ultranx2, installed_ultranx2);
+        zip.older = isUltraNX2Newer(installed_ultranx2, zip.ultranx2);
         unsigned at = *count;
-        while (at && isNewer(zip.version, g_zips[at - 1].version)) at--;
+        while (at && isUltraNX2Newer(zip.ultranx2, g_zips[at - 1].ultranx2)) at--;
         if (at == MAX_ZIPS) continue;
         if (*count < MAX_ZIPS) (*count)++;
         memmove(&g_zips[at + 1], &g_zips[at], (*count - at - 1) * sizeof(zip));
         g_zips[at] = zip;
     }
     if (folder) closedir(folder);
-    for (unsigned i = 0; i < *count; i++)
-        g_zips[i].latest = parseVersion(g_zips[i].version, &version) &&
-            !isNewer(g_zips[0].version, g_zips[i].version);
+    UltraNX2Version parsed_installed;
+    const bool installed_valid =
+        parseUltraNX2Version(installed_ultranx2, &parsed_installed);
+    for (unsigned i = 0; i < *count; i++) {
+        UltraNX2Version parsed_archive, parsed_max;
+        g_zips[i].latest = parseUltraNX2Version(g_zips[i].ultranx2, &parsed_archive) &&
+            parseUltraNX2Version(g_zips[0].ultranx2, &parsed_max) &&
+            compareUltraNX2(g_zips[i].ultranx2, g_zips[0].ultranx2) == 0 &&
+            (!installed_valid ||
+             compareUltraNX2(g_zips[0].ultranx2, installed_ultranx2) >= 0);
+    }
     return g_zips;
 }
 
 UpdateResult updateInstallZip(const UpdateZip* zip, bool delete_zip, UpdateProgress progress,
                               void (*before_install)(void), UpdateInfo* info) {
     memset(info, 0, sizeof(*info));
-    strcpy(info->version, zip->version);
+    strcpy(info->version, zip->ultranx2);
     info->no_reload = zip->no_reload;
     char path[MAX_PATH_LENGTH];
     snprintf(path, sizeof(path), "%s/%s", SD_ROOT, zip->name);

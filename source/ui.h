@@ -34,6 +34,7 @@ typedef struct {
 /// Everything that the screen shows.
 typedef struct {
     const char* installed; ///< Installed version, top right.
+    const char* ultranx2; ///< Installed UltraNX2 version, top right.
     enum { UiScreen_Menu, UiScreen_Busy, UiScreen_List, UiScreen_Offer, UiScreen_Result } screen;
     unsigned selected;     ///< The selected button or row.
     const UiRow* rows;     ///< UiScreen_List

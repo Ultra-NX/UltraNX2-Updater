@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# KaiHEN Updater: a homebrew app that updates kaiHEN and reloads it without a
+# UltraNX2 Updater: a homebrew app that installs UltraNX2 and reloads kaiHEN without a
 # restart of the console.
-#   make REPOSITORY=NAME/kaihen   updates from a fork's releases
+#   make REPOSITORY=OWNER/REPOSITORY   updates from another repository's releases
 DEVKITPRO ?= /opt/devkitpro
 LIBOUNCE ?= $(DEVKITPRO)/libounce
 PORTLIBS ?= $(DEVKITPRO)/portlibs/switch
-REPOSITORY ?= SeanHeuc/kaihen
-VERSION ?= 1.1.0
+REPOSITORY ?= Ultra-NX/UltraNX2
+VERSION ?= 1.2.0
 include $(LIBOUNCE)/switch2_cpu.mk
 PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
 OUT := build
@@ -19,7 +19,7 @@ CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -Werror -ffunction-sections \
 LDFLAGS := $(ARCH) -specs=$(OUT)/switch.specs -Wl,--gc-sections
 LIBS := -L$(LIBOUNCE)/lib -L$(PORTLIBS)/lib -ljson-c -lminizip -lz -lounce_core -lm
 
-all: $(OUT)/kaihen-updater.nro
+all: $(OUT)/ultranx2-updater.nro
 
 $(OUT):
 	mkdir -p $@
@@ -29,21 +29,21 @@ $(OUT)/switch.specs: $(LIBOUNCE)/switch.specs | $(OUT)
 
 # Changes only when REPOSITORY does.
 $(OUT)/repository: FORCE | $(OUT)
-	echo '$(REPOSITORY)' | cmp -s - $@ || echo '$(REPOSITORY)' > $@
+	test "$$(sed -n '1p' $@ 2>/dev/null)" = '$(REPOSITORY)' || echo '$(REPOSITORY)' > $@
 
 $(OUT)/update.o: $(OUT)/repository
 
 $(OUT)/%.o: source/%.c | $(OUT)
 	$(PREFIX)gcc $(CFLAGS) -c $< -o $@
 
-$(OUT)/kaihen-updater.elf: $(OBJECTS) $(OUT)/switch.specs
+$(OUT)/ultranx2-updater.elf: $(OBJECTS) $(OUT)/switch.specs
 	$(PREFIX)gcc $(LDFLAGS) $(OBJECTS) $(LIBS) -o $@
 
-$(OUT)/kaihen-updater.nacp: Makefile | $(OUT)
-	$(DEVKITPRO)/tools/bin/nacptool --create "KaiHEN Updater" "kaiHEN" "$(VERSION)" $@
+$(OUT)/ultranx2-updater.nacp: Makefile | $(OUT)
+	$(DEVKITPRO)/tools/bin/nacptool --create "UltraNX2 Updater" "Ultra-NX" "$(VERSION)" $@
 
-$(OUT)/kaihen-updater.nro: $(OUT)/kaihen-updater.elf $(OUT)/kaihen-updater.nacp icon.jpg
-	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(OUT)/kaihen-updater.nacp --icon=icon.jpg
+$(OUT)/ultranx2-updater.nro: $(OUT)/ultranx2-updater.elf $(OUT)/ultranx2-updater.nacp icon.jpg
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(OUT)/ultranx2-updater.nacp --icon=icon.jpg
 
 clean:
 	rm -rf $(OUT)

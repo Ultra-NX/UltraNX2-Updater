@@ -1,15 +1,16 @@
-# KaiHEN Updater
+# UltraNX2 Updater
 
-Updates or reloads [kaiHEN](https://github.com/SeanHeuc/kaihen) (fork by SeanHeuc) on Switch 2 without restarting the console.
+Installs the [UltraNX2](https://github.com/Ultra-NX/UltraNX2) CFW on Switch 2 and reloads kaiHEN without restarting the console.
+The installed UltraNX2 version is read from `/config/UltraNX2/Ver.ini`; the installed kaiHEN version is read from `/kaihen/system.json`.
 
 <img src="screenshots/menu.jpg" width="49%"> <img src="screenshots/done.jpg" width="49%">
 
 ## Use
 
-Copy [`kaihen-updater.nro`](https://github.com/redraz/kaihen-updater/releases/latest) to `/switch/` on the SD card and open it from hbmenu.
+Copy [`ultranx2-updater.nro`](https://github.com/redraz/kaihen-updater/releases/latest) to `/switch/` on the SD card and open it from hbmenu.
 
-- **Check for update:** downloads the latest kaiHEN and reloads into it.
-- **Install from release zip:** lists every zip with kaiHEN's files on the root of the SD card, whatever its name, and marks the latest. Choose one to install, and whether to keep or delete the zip.
+- **Check for update:** downloads the latest `UltraNX2.zip` release and unpacks its contents to the SD card root, then reloads kaiHEN.
+- **Install from release zip:** lists every zip with a complete UltraNX2/kaiHEN build on the root of the SD card, whatever its name, and marks the latest. Choose one to install, and whether to keep or delete the zip.
 - **Reload kaiHEN:** use it after replacing kaiHEN's files yourself.
 
 Needs a kaiHEN with [hot reload](https://github.com/ouncebrew/kaihen/pull/65).
