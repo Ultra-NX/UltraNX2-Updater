@@ -19,7 +19,10 @@ CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -Werror -ffunction-sections \
 LDFLAGS := $(ARCH) -specs=$(OUT)/switch.specs -Wl,--gc-sections
 LIBS := -L$(LIBOUNCE)/lib -L$(PORTLIBS)/lib -ljson-c -lminizip -lz -lounce_core -lm
 
-all: $(OUT)/ultranx2-updater.nro
+all: ultranx2-updater.nro
+
+ultranx2-updater.nro: $(OUT)/ultranx2-updater.nro
+	cp $< $@
 
 $(OUT):
 	mkdir -p $@
@@ -47,6 +50,7 @@ $(OUT)/ultranx2-updater.nro: $(OUT)/ultranx2-updater.elf $(OUT)/ultranx2-updater
 
 clean:
 	rm -rf $(OUT)
+	rm -f ultranx2-updater.nro
 
 FORCE:
 

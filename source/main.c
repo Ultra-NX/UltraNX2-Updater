@@ -309,13 +309,13 @@ static void workerMain(void* argument) {
         if (g_info.unknown_version) {
             snprintf(text, sizeof(text),
                      "The current UltraNX2 version is unknown.\nUltraNX2 %s is available "
-                     "(%.1f MB).\nDownload and unpack UltraNX2, then reload kaiHEN?\n"
+                     "(%.1f MB).\nDownload UltraNX2, then reload kaiHEN?\n"
                      "Any running plugin process will be restarted.", g_info.version,
                      g_info.megabytes);
             offer(Job_Install, "Update available", text);
         } else {
             snprintf(text, sizeof(text), "UltraNX2 %s is available (%.1f MB).\n"
-                     "Download and unpack UltraNX2, then reload kaiHEN?\n"
+                     "Download UltraNX2, then reload kaiHEN?\n"
                      "Any running plugin process will be restarted.", g_info.version,
                      g_info.megabytes);
             offer(Job_Install, "Update found", text);
