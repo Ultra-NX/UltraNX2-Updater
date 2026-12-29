@@ -44,13 +44,24 @@ static void writeScreen(const char* path, UiView view) {
 }
 
 int main(int argc, char** argv) {
-    if (argc == 3 && !strcmp(argv[1], "update")) {
+    if (argc == 2 && !strcmp(argv[1], "version")) {
+        char version[64];
+        updateInstalledVersion(version, sizeof(version));
+        puts(version);
+        return 0;
+    }
+    const bool apps = argc == 3 && !strcmp(argv[1], "apps");
+    const bool with_apps = argc == 3 && !strcmp(argv[1], "update-with-apps");
+    const bool again = argc == 3 && !strcmp(argv[1], "again");
+    if (apps || with_apps || again || (argc == 3 && !strcmp(argv[1], "update"))) {
         UpdateInfo info;
         UpdateResult result = updateCheck(argv[2], progress, &info);
-        if (result == UpdateResult_Available)
-            result = updateInstall(progress, beforeInstall, &info);
-        printf("result %d version %s locked %u error \"%s\"\n", result, info.version,
-               g_before, info.error);
+        if (apps && result != UpdateResult_Failed)
+            result = updateInstallApps(progress, beforeInstall, &info);
+        else if (result == UpdateResult_Available || (again && result == UpdateResult_Current))
+            result = updateInstall(with_apps, progress, beforeInstall, &info);
+        printf("result %d version %s locked %u error \"%s\" apps \"%s\"\n", result, info.version,
+               g_before, info.error, info.apps);
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "list")) {
@@ -59,25 +70,22 @@ int main(int argc, char** argv) {
         for (unsigned i = 0; i < count; i++)
             printf("[%s] %s%s%s%s%s\n", zips[i].name, zips[i].version,
                    zips[i].latest ? " latest" : "", zips[i].installed ? " installed" : "",
-                   zips[i].older ? " older" : "", zips[i].no_reload ? " restart" : "");
+                   zips[i].older ? " older" : "", zips[i].apps ? " apps" : "");
         printf("count %u\n", count);
         return 0;
     }
-    // zip NAME keep|delete
-    if (argc == 2 && !strcmp(argv[1], "reload")) {
-        puts(updateCanReload() ? "yes" : "no");
-        return 0;
-    }
+    // zip NAME keep|delete|apps, and the last one keeps it too.
     if (argc == 4 && !strcmp(argv[1], "zip")) {
         unsigned count = 0;
         const UpdateZip* zips = updateFindZips(progress, &count);
         while (count && strcmp(zips->name, argv[2])) zips++, count--;
         if (!count) return 2;
         UpdateInfo info;
-        const UpdateResult result = updateInstallZip(zips, !strcmp(argv[3], "delete"), progress,
+        const UpdateResult result = updateInstallZip(zips, !strcmp(argv[3], "apps"),
+                                                     !strcmp(argv[3], "delete"), progress,
                                                      beforeInstall, &info);
-        printf("result %d version %s locked %u error \"%s\"\n", result, info.version, g_before,
-               info.error);
+        printf("result %d version %s locked %u error \"%s\" apps \"%s\"\n", result, info.version,
+               g_before, info.error, info.apps);
         return 0;
     }
     if (argc == 3 && !strcmp(argv[1], "screens")) {
@@ -88,7 +96,15 @@ int main(int argc, char** argv) {
             .text = "kaiHEN 1.0.1: 12.4 of 21.0 MB", .fraction = 0.59f});
         writeScreen("offer.ppm", (UiView){.screen = UiScreen_Offer, .title = "Update found",
             .button = "Download and reload", .other = "Not now",
+            .check = "Also install hbmenu and the apps in its switch folder", .checked = true,
+            .selected = UI_OFFER_CHECK,
             .text = "kaiHEN 1.0.1 is available (21.7 MB).\nDownload it and reload into it?\n"
+                    "Any running plugin process will be restarted."});
+        writeScreen("current.ppm", (UiView){.screen = UiScreen_Offer,
+            .title = "kaiHEN is up to date", .button = "Reinstall and reload",
+            .other = "Only hbmenu and apps",
+            .check = "Also install hbmenu and the apps in its switch folder",
+            .text = "The latest release is 1.0.0.\nDownload it again (21.5 MB) and reload into it?\n"
                     "Any running plugin process will be restarted."});
         writeScreen("nozip.ppm", (UiView){.screen = UiScreen_Result, .button = "OK",
             .title = "No kaiHEN zip found",
@@ -96,18 +112,19 @@ int main(int argc, char** argv) {
         static const UiRow rows[7] = {
             {"kaiHEN 1.0.2", "Latest", "21.7 MB", "kaiHEN-1.0.2.zip"},
             {"kaiHEN 1.0.1", "", "21.7 MB", "my backup.zip"},
-            {"kaiHEN 1.0.0", "Installed", "Needs a restart    21.0 MB",
+            {"kaiHEN 1.0.0", "Installed", "21.0 MB",
              "a zip with a very long name that a browser or a person gave it and that does not "
              "fit on one line of the list (1).zip"},
-            {"kaiHEN 20261130", "", "Needs a restart    20.1 MB", "old.zip"},
-            {"kaiHEN 20261129", "", "Needs a restart    20.1 MB", "older.zip"}};
+            {"kaiHEN 20261130", "", "20.1 MB", "old.zip"},
+            {"kaiHEN 20261129", "", "20.1 MB", "older.zip"}};
         writeScreen("list.ppm", (UiView){.screen = UiScreen_List, .rows = rows, .row_count = 7,
             .title = "Choose a version to install", .selected = 1});
         writeScreen("keep.ppm", (UiView){.screen = UiScreen_Offer,
             .title = "Install kaiHEN 20261130", .button = "Keep zip and install",
             .other = "Delete zip and install",
-            .text = "This is older than the installed version.\nIt cannot be reloaded into: the "
-                    "console must be restarted.\nKeep the zip after installing, or delete it?"});
+            .check = "Also install hbmenu and the apps in its switch folder",
+            .text = "This is older than the installed version.\nAny running plugin process "
+                    "will be restarted.\nKeep the zip after installing, or delete it?"});
         writeScreen("done.ppm", (UiView){.screen = UiScreen_Result, .good = true,
             .title = "kaiHEN reload complete", .button = "Close",
             .text = "kaiHEN 1.0.1 was installed.\nPlugins: 4 started, 1 failed.\n"

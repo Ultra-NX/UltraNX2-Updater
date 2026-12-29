@@ -27,7 +27,9 @@ typedef struct {
     bool lock_done;   ///< The screen has done that.
     u64 reload_start; ///< The tick when the reload began, or zero.
     bool finished;
-    int offer;        ///< Finished, and the user may start this job. Or zero.
+    /// Finished, and the user may start this job. Or zero. With Job_Apps, the
+    /// user may start Job_Install instead.
+    int offer;
     bool good;
     bool exit_home;   ///< hbmenu's sessions are gone: close the whole program.
 } WorkerState;
@@ -37,13 +39,15 @@ static WorkerState g_worker;
 /// The console wants to close the program. Under g_lock.
 static bool g_closing;
 /// The first ones are the menu's buttons.
-static enum { Job_Check, Job_FindZip, Job_Reload, Job_Install, Job_InstallZip } g_job;
+static enum { Job_Check, Job_FindZip, Job_Reload, Job_Install, Job_InstallZip, Job_Apps } g_job;
 static UpdateInfo g_info;
 /// The zips that Job_FindZip found, and what the user chose.
 static const UpdateZip* g_zips;
 static unsigned g_zip_count;
 static unsigned g_zip;
 static bool g_delete_zip;
+/// The user also wants the apps of the release.
+static bool g_apps;
 static Service g_hen;
 static Result g_hen_result;
 
@@ -105,6 +109,16 @@ static const char* stageText(u32 stage) {
     }
 }
 
+/// HEN takes some steps again, or in another order than their numbers have:
+/// the bar only goes forward.
+static float g_reload_fraction;
+
+static float stageFraction(u32 stage) {
+    const float fraction = 0.05f + 0.07f * (float)stage;
+    if (fraction > g_reload_fraction) g_reload_fraction = fraction;
+    return g_reload_fraction;
+}
+
 /// Follows the old HEN until it has exited. False when the reload failed.
 static bool followOldHen(const char* prefix) {
     char text[640];
@@ -124,6 +138,14 @@ static bool followOldHen(const char* prefix) {
             henCancelReload(&g_hen);
             continue;
         }
+        // The new HEN, or the running RO, does not have the command.
+        if (status.phase == HenReloadPhase_Failed &&
+            status.result == KAIHEN_RESULT_UNKNOWN_COMMAND) {
+            snprintf(text, sizeof(text), "%skaiHEN cannot be reloaded into this version. "
+                     "Restart the console to use it.", prefix);
+            finish(prefix[0] != '\0', false, "Restart needed", text);
+            return false;
+        }
         const bool busy = status.phase == HenReloadPhase_Waiting &&
             armGetSystemTick() > deadline && R_SUCCEEDED(henCancelReload(&g_hen));
         if (busy || status.phase == HenReloadPhase_Failed) {
@@ -136,8 +158,7 @@ static bool followOldHen(const char* prefix) {
             finish(false, false, "The reload failed", text);
             return false;
         }
-        showProgress("Reloading kaiHEN", stageText(status.stage),
-                     0.05f + 0.07f * (float)status.stage);
+        showProgress("Reloading kaiHEN", stageText(status.stage), stageFraction(status.stage));
         svcSleepThread(50000000);
     }
     return true;
@@ -151,17 +172,13 @@ static void reload(const char* prefix) {
         finish(false, false, "The reload failed", text);
         return;
     }
-    if (!updateCanReload()) {
-        finish(false, false, "Restart needed", "The kaiHEN on the SD card has no hot reload. "
-               "Restart the console to use it.");
-        return;
-    }
     lockHome();
     if (closing()) {
         snprintf(text, sizeof(text), "%skaiHEN was not reloaded.", prefix);
         finish(false, false, "The reload was cancelled", text);
         return;
     }
+    g_reload_fraction = 0;
     showProgress("Reloading kaiHEN", "Preparing", 0);
     Service next = {0};
     Result rc = henReloadFromApplication(&g_hen, &next);
@@ -235,10 +252,16 @@ static void offer(int job, const char* title, const char* text) {
     finish(true, false, title, text);
 }
 
-static void reloadInstalled(void) {
-    char text[256];
-    snprintf(text, sizeof(text), "kaiHEN %s was installed.\n%s", g_info.version,
+/// Writes what was installed, in lines.
+static void describeInstalled(char* text, size_t size) {
+    snprintf(text, size, "kaiHEN %s was installed.\n%s%s%s%s", g_info.version,
+             g_info.apps[0] ? "Apps: " : "", g_info.apps, g_info.apps[0] ? "\n" : "",
              g_info.zip_left ? "The zip could not be deleted.\n" : "");
+}
+
+static void reloadInstalled(void) {
+    char text[384];
+    describeInstalled(text, sizeof(text));
     reload(text);
 }
 
@@ -252,14 +275,9 @@ static void findZips(void) {
 }
 
 static void installZip(void) {
-    if (updateInstallZip(&g_zips[g_zip], g_delete_zip, showProgress, lockHome, &g_info) !=
+    if (updateInstallZip(&g_zips[g_zip], g_apps, g_delete_zip, showProgress, lockHome, &g_info) !=
         UpdateResult_Installed) {
         finish(false, false, "The installation failed", g_info.error);
-    } else if (g_info.no_reload) {
-        char text[256];
-        snprintf(text, sizeof(text), "kaiHEN %s was installed.\n%sRestart the console to use it.",
-                 g_info.version, g_info.zip_left ? "The zip could not be deleted.\n" : "");
-        finish(true, false, "Restart needed", text);
     } else {
         reloadInstalled();
     }
@@ -287,16 +305,21 @@ static void workerMain(void* argument) {
         return;
     }
     const UpdateResult result = g_job == Job_Check
-        ? updateCheck(UPDATE_SERVER, showProgress, &g_info)
-        : updateInstall(showProgress, lockHome, &g_info);
+        ? updateCheck(UPDATE_SERVER, showProgress, &g_info) : g_job == Job_Apps
+        ? updateInstallApps(showProgress, lockHome, &g_info)
+        : updateInstall(g_apps, showProgress, lockHome, &g_info);
     socketExit();
     switch (result) {
     case UpdateResult_Failed:
-        finish(false, false, "The update failed", g_info.error);
+        finish(false, false, g_job == Job_Apps ? "The installation failed" : "The update failed",
+               g_info.error);
         break;
     case UpdateResult_Current:
-        snprintf(text, sizeof(text), "The latest release is %s.", g_info.version);
-        finish(true, false, "kaiHEN is up to date", text);
+        snprintf(text, sizeof(text), "The latest release is %s.\n"
+                 "Download it again (%.1f MB) and reload into it?\n"
+                 "Any running plugin process will be restarted.", g_info.version,
+                 g_info.megabytes);
+        offer(Job_Apps, "kaiHEN is up to date", text);
         break;
     case UpdateResult_Available:
         snprintf(text, sizeof(text), "kaiHEN %s is available (%.1f MB).\n"
@@ -306,7 +329,8 @@ static void workerMain(void* argument) {
         offer(Job_Install, "Update found", text);
         break;
     case UpdateResult_Installed:
-        reloadInstalled();
+        if (g_job == Job_Apps) finish(true, false, "The apps were installed", g_info.apps);
+        else reloadInstalled();
         break;
     }
 }
@@ -360,8 +384,7 @@ static void showZips(UiView* view, unsigned index) {
         snprintf(rows[i].title, sizeof(rows[i].title), "kaiHEN %s", zip->version);
         snprintf(rows[i].mark, sizeof(rows[i].mark), "%s%s%s", zip->latest ? "Latest" : "",
                  zip->latest && zip->installed ? ", " : "", zip->installed ? "Installed" : "");
-        snprintf(rows[i].note, sizeof(rows[i].note), "%s%.1f MB",
-                 zip->no_reload ? "Needs a restart    " : "", zip->megabytes);
+        snprintf(rows[i].note, sizeof(rows[i].note), "%.1f MB", zip->megabytes);
         snprintf(rows[i].text, sizeof(rows[i].text), "%s", zip->name);
     }
     view->rows = rows;
@@ -370,20 +393,24 @@ static void showZips(UiView* view, unsigned index) {
     view->screen = UiScreen_List;
 }
 
+static const char CheckText[] = "Also install hbmenu and the apps in its switch folder";
+
 /// Asks what to do with the zip. Nothing is installed before the answer.
 static void askAboutZip(UiView* view) {
     static char title[96], text[512];
     g_zip = view->selected;
+    g_apps = false;
     const UpdateZip* zip = &g_zips[g_zip];
     snprintf(title, sizeof(title), "Install kaiHEN %s", zip->version);
-    snprintf(text, sizeof(text), "%s%s\nKeep the zip after installing, or delete it?",
-             zip->older ? "This is older than the installed version.\n" : "",
-             zip->no_reload ? "It cannot be reloaded into: the console must be restarted."
-                            : "Any running plugin process will be restarted.");
+    snprintf(text, sizeof(text), "%sAny running plugin process will be restarted.\n"
+             "Keep the zip after installing, or delete it?",
+             zip->older ? "This is older than the installed version.\n" : "");
     view->title = title;
     view->text = text;
     view->button = "Keep zip and install";
     view->other = "Delete zip and install";
+    view->check = zip->apps ? CheckText : NULL;
+    view->checked = false;
     view->selected = 0;
     view->screen = UiScreen_Offer;
 }
@@ -446,17 +473,27 @@ static void runScreen(Framebuffer* framebuffer) {
             const bool zip = worker.offer == Job_InstallZip;
             if (down & HidNpadButton_AnyLeft) view.selected = 0;
             if (down & HidNpadButton_AnyRight) view.selected = 1;
+            if ((down & HidNpadButton_AnyUp) && view.check) view.selected = UI_OFFER_CHECK;
+            if ((down & HidNpadButton_AnyDown) && view.selected == UI_OFFER_CHECK)
+                view.selected = 0;
             if (tapped >= 0) view.selected = (unsigned)tapped;
-            g_delete_zip = view.selected == 1;
+            const bool declined = worker.offer == Job_Install && view.selected == 1;
             if (zip && (down & HidNpadButton_B)) {
                 showZips(&view, g_zip);
-            } else if ((down & HidNpadButton_B) || (pressed && !zip && view.selected)) {
+            } else if (pressed && view.selected == UI_OFFER_CHECK) {
+                g_apps = !g_apps;
+            } else if ((down & HidNpadButton_B) || (pressed && declined)) {
                 view.selected = 0;
                 view.screen = UiScreen_Menu;
-            } else if (pressed && startWorker(&thread, worker.offer)) {
-                appletSetAutoSleepDisabled(true);
-                view.screen = UiScreen_Busy;
+            } else if (pressed) {
+                g_delete_zip = view.selected == 1;
+                const bool again = worker.offer == Job_Apps && view.selected == 0;
+                if (startWorker(&thread, again ? Job_Install : worker.offer)) {
+                    appletSetAutoSleepDisabled(true);
+                    view.screen = UiScreen_Busy;
+                }
             }
+            view.checked = g_apps;
         } else if (view.screen == UiScreen_Result && pressed) {
             if (worker.exit_home) {
                 // hbmenu could not go on: what it had from the old HEN is gone.
@@ -502,9 +539,12 @@ static void runScreen(Framebuffer* framebuffer) {
             }
             if (worker.finished) {
                 appletSetAutoSleepDisabled(false);
-                view.button = worker.offer ? "Download and reload" :
+                view.button = worker.offer == Job_Install ? "Download and reload" :
+                    worker.offer == Job_Apps ? "Reinstall and reload" :
                     worker.exit_home ? "Close" : "OK";
-                view.other = "Not now";
+                view.other = worker.offer == Job_Apps ? "Only hbmenu and apps" : "Not now";
+                view.check = worker.offer ? CheckText : NULL;
+                view.checked = g_apps = false;
                 view.selected = 0;
                 view.screen = worker.offer ? UiScreen_Offer : UiScreen_Result;
                 if (worker.offer == Job_InstallZip) {

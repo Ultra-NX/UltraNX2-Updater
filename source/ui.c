@@ -28,6 +28,7 @@ static const Rect MenuButtons[UI_MENU_BUTTONS] = {
     {190, 136, 900, 112}, {190, 272, 900, 112}, {190, 408, 900, 112}};
 static const Rect Panel = {190, 170, 900, 340};
 static const Rect OfferButtons[] = {{190, 540, 435, 72}, {655, 540, 435, 72}};
+static const Rect OfferCheck = {230, 444, 820, 52};
 static const Rect FirstRow = {190, 164, 900, 84};
 #define ROW_STEP 94
 static const Rect CloseButton = {490, 540, 300, 72};
@@ -249,6 +250,22 @@ static void drawList(const UiView* view) {
     fillRect(bar, 4, UI_SOFT, 255);
 }
 
+static void drawCheck(const UiView* view) {
+    const Rect r = OfferCheck;
+    if (view->selected == UI_OFFER_CHECK) drawFrame(r, 12, 4, UI_BLUE);
+    const Rect box = {r.x + 16, r.y + 12, 28, 28};
+    if (view->checked) {
+        fillRect(box, 6, UI_BLUE, 255);
+        for (int i = 0; i < 18; i++) {
+            const int x = box.x + 5 + i, y = box.y + (i < 6 ? 13 + i : 24 - i);
+            fillRect((Rect){x, y - 1, 2, 4}, 0, UI_WHITE, 255);
+        }
+    } else {
+        drawFrame(box, 6, 2, UI_SOFT);
+    }
+    drawText((float)box.x + 44, r.y + 35, 25, UI_TEXT, view->check);
+}
+
 static void drawProgress(const UiView* view) {
     const Rect track = {Panel.x + 60, Panel.y + 252, Panel.width - 120, 14};
     fillRect(track, 7, UI_LINE, 255);
@@ -306,6 +323,7 @@ void uiDraw(uint32_t* pixels, size_t stride, const UiView* view) {
         drawLines(center, Panel.y + 150, Panel.width - 100, 25, UI_SOFT, view->text);
         drawButton(OfferButtons[0], view->selected == 0, 30, view->button);
         drawButton(OfferButtons[1], view->selected == 1, 30, view->other);
+        if (view->check) drawCheck(view);
         hint = "\xee\x83\xa0 Select    \xee\x83\xa1 Back";
         break;
     case UiScreen_Result:
@@ -331,6 +349,8 @@ int uiButtonAt(const UiView* view, int x, int y) {
         for (int i = 0; i < (menu ? UI_MENU_BUTTONS : 2); i++)
             if (contains(buttons[i], x, y)) return i;
     }
+    if (view->screen == UiScreen_Offer && view->check && contains(OfferCheck, x, y))
+        return UI_OFFER_CHECK;
     for (unsigned i = 0; view->screen == UiScreen_List && i < UI_LIST_ROWS &&
          view->first_row + i < view->row_count; i++)
         if (contains(rowRect(i), x, y)) return (int)(view->first_row + i);

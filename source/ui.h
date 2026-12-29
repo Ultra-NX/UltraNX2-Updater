@@ -11,6 +11,8 @@
 #define UI_HEIGHT 720
 #define UI_MENU_BUTTONS 3
 #define UI_LIST_ROWS 5
+/// UiScreen_Offer's checkbox, after its two buttons.
+#define UI_OFFER_CHECK 2
 #define UI_RGB(r, g, b) (0xff000000u | (uint32_t)(b) << 16 | (uint32_t)(g) << 8 | (uint32_t)(r))
 
 #define UI_BACKGROUND UI_RGB(245, 245, 246)
@@ -46,6 +48,8 @@ typedef struct {
     bool good;             ///< UiScreen_Result
     const char* button;    ///< UiScreen_Result, and UiScreen_Offer's first one.
     const char* other;     ///< UiScreen_Offer's second one.
+    const char* check;     ///< UiScreen_Offer's checkbox, or null.
+    bool checked;
     double seconds;        ///< For the animations.
 } UiView;
 
