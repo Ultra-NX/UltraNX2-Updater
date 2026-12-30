@@ -2,10 +2,9 @@
 """Answers like GitHub's "latest release" API, for test.sh.
 
   make-release OFFICIAL_ZIP VERSION OUT_FOLDER
-      Copies an official kaiHEN zip, marked as one that can be reloaded into,
-      with the given version.
+      Copies an official kaiHEN zip, with the given version.
   serve FOLDER [PORT]
-      Serves the folder's newest kaiHEN-VERSION.zip, and nothing else.
+      Serves the folder's newest kaiHEN zip, and nothing else.
 """
 import hashlib
 import http.server
@@ -17,6 +16,8 @@ import sys
 import zipfile
 
 SYSTEM = "sdcard/kaihen/system.json"
+# Releases have had both names.
+NAME = re.compile(r"kai(?:HEN-|hen_)([0-9._]+)\.zip")
 LATEST = re.compile(r"/repos/[^/]+/[^/]+/releases/latest")
 
 
@@ -30,7 +31,7 @@ def make_release(official, version, out):
             data = source.read(entry)
             if entry.filename == SYSTEM:
                 system = json.loads(data)
-                system = {"version": version, "hen_reload": 1, "components": system["components"]}
+                system = {"version": version, "components": system["components"]}
                 data = json.dumps(system, indent=2).encode() + b"\n"
             result.writestr(entry, data)
     print(target, target.stat().st_size)
@@ -42,13 +43,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def newest(self):
         def key(path):
             return [int(part) for part in re.findall(r"\d+", path.stem)]
-        zips = sorted(self.folder.glob("kaiHEN-[0-9]*.zip"), key=key)
+        zips = sorted((path for path in self.folder.iterdir() if NAME.fullmatch(path.name)), key=key)
         return zips[-1] if zips else None
 
     def do_GET(self):
         path = self.newest()
         if path and LATEST.fullmatch(self.path):
-            version = path.stem.removeprefix("kaiHEN-")
+            version = NAME.fullmatch(path.name)[1].replace("_", ".")
             body = json.dumps({"tag_name": version, "assets": [{
                 "name": path.name,
                 "size": path.stat().st_size,

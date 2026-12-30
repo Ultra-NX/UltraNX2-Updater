@@ -19,6 +19,8 @@ Copy [`ultranx2-updater.nro`](https://github.com/Ultra-NX/ultranx2-updater/relea
 
 Needs a kaiHEN with [hot reload](https://github.com/ouncebrew/kaihen/pull/65).
 
+Plugins stay installed, also when you go back to a kaiHEN from before [plugin folders](https://github.com/ouncebrew/kaihen/pull/73): the updater then moves them back to where that version looks for them. A plugin with `flags/manual.flag` stays in its folder, and off.
+
 ## Build
 
 `make`, with [ounce-devkit](https://github.com/ouncebrew/ounce-devkit), `switch-libjson-c` and `switch-zlib`.
