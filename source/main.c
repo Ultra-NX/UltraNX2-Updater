@@ -309,11 +309,18 @@ static void workerMain(void* argument) {
         finish(false, false, "The update failed", g_info.error);
         break;
     case UpdateResult_Current:
-        snprintf(text, sizeof(text), "The latest release is %s.\n"
-                 "Download it again (%.1f MB) and reload into it?\n"
-                 "Any running plugin process will be restarted.", g_info.version,
-                 g_info.megabytes);
-        offer(Job_Install, "UltraNX2 is up to date", text);
+        if (g_info.same_version) {
+            snprintf(text, sizeof(text),
+                     "UltraNX2 %s is already installed.\nInstall this version again?",
+                     g_info.version);
+            offer(Job_Install, "UltraNX2 is up to date", text);
+        } else {
+            snprintf(text, sizeof(text),
+                     "The latest release is UltraNX2 %s.\n"
+                     "It is older than the installed UltraNX2 version.\n"
+                     "Download and install it anyway?", g_info.version);
+            offer(Job_Install, "Older release available", text);
+        }
         break;
     case UpdateResult_Available:
         if (g_info.unknown_version) {
