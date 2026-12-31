@@ -13,10 +13,23 @@ cd "$(dirname "$0")"
 here=$PWD
 work=$(mktemp -d)
 gcc -std=gnu11 -g -O1 -Wall -Wextra -Wno-deprecated-declarations \
-    -Wno-format-truncation -DSD_ROOT='"sd"' -Itests -o "$work/test" \
+    -Wno-format-truncation -DHOST_TEST -DSD_ROOT='"sd"' -Itests -o "$work/test" \
     tests/host_test.c source/ui.c source/update.c source/http.c -lminizip -ljson-c -lcrypto -lz -lm
 cd "$work"
 mkdir -p release sd/kaihen/bin/hen sd/kaihen/plugins sd/switch
+compare() {
+    result=$(./test compare "$1" "$2")
+    [ "$result" = "$3" ] || { echo "FAILED: compare $1 $2: $result"; exit 1; }
+}
+compare 1.1-RC1 1.1-RC2 -1
+compare 1.1-RC2 1.1-RC2x -1
+compare 1.1-RC2x 1.1-R1 -1
+compare 1.1-RC3 1.1-R1 -1
+compare 1.1-R1 1.1-R1x -1
+compare 1.1-R1x 1.1-R2+ -1
+compare 1.1-R2+ 1.1-R3 -1
+compare 1.1-R3 1.1-R3+ -1
+echo "ok: UltraNX2 version comparison"
 python3 "$here/tests/test_server.py" make-release "$official" 1.0.2 release > /dev/null
 python3 "$here/tests/test_server.py" serve release 18099 > /dev/null 2>&1 &
 server=$!

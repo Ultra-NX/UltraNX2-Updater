@@ -8,6 +8,10 @@
 #include "../source/ui.h"
 #include "../source/update.h"
 
+#ifdef HOST_TEST
+int updateCompareUltraNX2ForTest(const char* a, const char* b);
+#endif
+
 static unsigned g_before;
 
 static void progress(const char* title, const char* text, float fraction) {
@@ -45,6 +49,12 @@ static void writeScreen(const char* path, UiView view) {
 }
 
 int main(int argc, char** argv) {
+#ifdef HOST_TEST
+    if (argc == 4 && !strcmp(argv[1], "compare")) {
+        printf("%d\n", updateCompareUltraNX2ForTest(argv[2], argv[3]));
+        return 0;
+    }
+#endif
     if (argc == 2 && !strcmp(argv[1], "version")) {
         char version[64];
         updateInstalledVersion(version, sizeof(version));

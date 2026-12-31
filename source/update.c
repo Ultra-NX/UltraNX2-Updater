@@ -265,11 +265,17 @@ static int compareUltraNX2(const char* a, const char* b) {
     if (!parseUltraNX2Version(a, &left) || !parseUltraNX2Version(b, &right)) return 0;
     if (left.major != right.major) return left.major > right.major ? 1 : -1;
     if (left.minor != right.minor) return left.minor > right.minor ? 1 : -1;
-    if (left.release != right.release) return left.release > right.release ? 1 : -1;
     if (left.candidate != right.candidate) return left.candidate ? -1 : 1;
+    if (left.release != right.release) return left.release > right.release ? 1 : -1;
     if (left.variant != right.variant) return left.variant > right.variant ? 1 : -1;
     return 0;
 }
+
+#ifdef HOST_TEST
+int updateCompareUltraNX2ForTest(const char* a, const char* b) {
+    return compareUltraNX2(a, b);
+}
+#endif
 
 static bool isUltraNX2Newer(const char* latest, const char* installed) {
     UltraNX2Version new_version, old_version;
